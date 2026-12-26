@@ -61,6 +61,8 @@ enum State {
 func _ready():
 	
 	player = get_tree().get_first_node_in_group("Player_3D")
+	if is_instance_valid(player):
+		process_physics_priority = player.process_physics_priority + 1
 	Enemy_Behavior.enemy_array.push_back(self)
 	
 	nav_agent.avoidance_enabled = true
@@ -76,16 +78,51 @@ func _ready():
 	nav_agent.velocity_computed.connect(_on_velocity_computed)
 	
 	
-func _physics_process(delta):
+var clinch_collision_partner: PhysicsBody3D
 
-	# Apply gravity
-	if not is_on_floor():
+
+func is_clinched() -> bool:
+	return current_state in [
+		State.CLINCHED, State.CLINCHED_STUNNED, State.CLINCHED_HIT,
+		State.CLINCHED_STUNNED_HIT, State.CLINCHED_ATTACK, State.CLINCHED_BLOCK,
+		State.CLINCHED_BLOCK_COUNTER, State.CLINCHED_PARRIED, State.CLINCHED_PARRIED_COUNTERED
+	]
+
+
+func update_clinch_collision() -> void:
+	var partner: PhysicsBody3D = null
+	if is_clinched() and is_instance_valid(player) and player.enemy_body_ID == self:
+		partner = player
+	if partner == clinch_collision_partner:
+		return
+	if is_instance_valid(clinch_collision_partner):
+		remove_collision_exception_with(clinch_collision_partner)
+		clinch_collision_partner.remove_collision_exception_with(self)
+	clinch_collision_partner = partner
+	if is_instance_valid(partner):
+		add_collision_exception_with(partner)
+		partner.add_collision_exception_with(self)
+
+
+func follow_clinch_marker() -> void:
+	if not is_instance_valid(player) or player.enemy_body_ID != self:
+		return
+	var marker_position: Vector3 = player.GrabMarker.global_position
+	# Follow the player's feet and face opposite their horizontal direction.
+	var facing := Basis(Vector3.UP, player.global_rotation.y + PI)
+	global_transform = Transform3D(facing, Vector3(marker_position.x, player.global_position.y, marker_position.z))
+	velocity = Vector3.ZERO
+
+
+func _physics_process(delta):
+	if not is_clinched() and not is_on_floor():
 		velocity.y -= gravity * delta
 
-	#enemy_behaviour(delta)
 	enemy_behaviour_NEW(delta)
-	
-	if current_state != State.CLINCHED_STUNNED:
+	update_clinch_collision()
+	if is_clinched():
+		follow_clinch_marker()
+	else:
 		move_and_slide()
 
 
@@ -157,6 +194,8 @@ func parried_condition():
 
 
 func _on_velocity_computed(safe_velocity: Vector3) -> void:
+	if is_clinched():
+		return
 	
 	if (current_state != State.HURT) && (current_state != State.HURT_COUNTER) && (current_state != State.PARRIED_COUNTERED):
 		velocity.x = safe_velocity.x
@@ -486,15 +525,7 @@ func _clinched_state():
 	velocity = Vector3.ZERO
 	animation.play("Clinch_Idle",0.3)
 
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
 
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
 	
 	if (timer_clinch_attack.is_stopped()):
 		timer_clinch_attack.start(randf_range(1,2))
@@ -503,20 +534,15 @@ func _clinched_state():
 		timer_general_states.stop()
 		change_state(State.THROWN)
 	
-	if (player.variety_for_text == 3) && (player.current_state == player.State.GRAB_PUNCH)  :
-		already_hit = true
-		change_state(State.CLINCHED_BLOCK)
-		timer_general_states.stop()
-	
-	if (player.variety_for_text < 3) && (player.current_state == player.State.GRAB_PUNCH)  :
-		already_hit = true
-		change_state(State.CLINCHED_BLOCK_COUNTER)
-		timer_general_states.stop()
-	
-	if (player.variety_for_text > 3) && (player.grab_punch_damage_condition == true) && (already_hit == false):
+	if self == player.enemy_body_ID and player.grab_punch_damage_condition and not already_hit:
 		already_hit = true
 		timer_general_states.stop()
-		change_state(State.CLINCHED_HIT)
+		if player.variety_for_text == 3:
+			change_state(State.CLINCHED_BLOCK)
+		elif player.variety_for_text < 3:
+			change_state(State.CLINCHED_BLOCK_COUNTER)
+		else:
+			change_state(State.CLINCHED_HIT)
 
 
 func _clinched_stunned_state():
@@ -527,21 +553,13 @@ func _clinched_stunned_state():
 	if (timer_general_states.is_stopped()):
 		timer_general_states.start(nr_clinch_stun_duration)
 	
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
 
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
 	
 	if (player.current_state == player.State.GRAB_THROW):
 		timer_general_states.stop()
 		change_state(State.THROWN_STUNNED)
 	
-	if player.grab_punch_damage_condition == true && already_hit == false:
+	if self == player.enemy_body_ID and player.grab_punch_damage_condition == true && already_hit == false:
 		already_hit = true
 		timer_general_states.stop()
 		change_state(State.CLINCHED_STUNNED_HIT)
@@ -551,15 +569,7 @@ func _clinched_hit_state():
 	
 	velocity = Vector3.ZERO
 	
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
-	
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
+
 	
 	if (timer_general_states.is_stopped()):
 		if (TakeDamage() == 1):
@@ -573,7 +583,7 @@ func _clinched_hit_state():
 		timer_general_states.stop()
 		change_state(State.THROWN)
 	
-	if player.grab_punch_damage_condition == true && already_hit == false:
+	if self == player.enemy_body_ID and player.grab_punch_damage_condition == true && already_hit == false:
 		already_hit = true
 		timer_general_states.stop()
 		change_state(State.CLINCHED_HIT)
@@ -582,15 +592,7 @@ func _clinched_hit_state():
 func _clinched_stunned_hit_state():
 	
 	velocity = Vector3.ZERO
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
-	
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
+
 	
 	if (timer_general_states.is_stopped()):
 		if (TakeDamage() == 1):
@@ -605,12 +607,12 @@ func _clinched_stunned_hit_state():
 		timer_general_states.stop()
 		change_state(State.THROWN_STUNNED)
 	
-	if (player.grab_punch_damage_condition == true) && (already_hit == false) && (nr_clinch_stun_duration > 0):
+	if self == player.enemy_body_ID and (player.grab_punch_damage_condition == true) && (already_hit == false) && (nr_clinch_stun_duration > 0):
 		already_hit = true
 		timer_general_states.stop()
 		change_state(State.CLINCHED_STUNNED_HIT)
 	
-	if (player.grab_punch_damage_condition == true) && (already_hit == false) && (nr_clinch_stun_duration <= 0):
+	if self == player.enemy_body_ID and (player.grab_punch_damage_condition == true) && (already_hit == false) && (nr_clinch_stun_duration <= 0):
 		already_hit = true
 		timer_general_states.stop()
 		change_state(State.CLINCHED_HIT)
@@ -620,15 +622,7 @@ func _clinched_attack_state():
 	
 	velocity = Vector3.ZERO
 	
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
-	
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
+
 	
 	if (timer_general_states.is_stopped()):
 		animation.stop(true)
@@ -641,7 +635,7 @@ func _clinched_attack_state():
 		timer_general_states.stop()
 		change_state(State.THROWN)
 		
-	if player.grab_punch_damage_condition == true && already_hit == false:
+	if self == player.enemy_body_ID and player.grab_punch_damage_condition == true && already_hit == false:
 		already_hit = true
 		timer_general_states.stop()
 		change_state(State.CLINCHED_HIT)
@@ -651,15 +645,7 @@ func _clinched_block_state():
 	
 	velocity = Vector3.ZERO
 	
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
-	
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
+
 	
 	if (timer_general_states.is_stopped()):
 		animation.stop(true)
@@ -675,15 +661,7 @@ func _clinched_block_counter():
 
 	velocity = Vector3.ZERO
 	
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
-	
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
+
 	
 	if (timer_general_states.is_stopped()):
 		animation.stop(true)
@@ -701,15 +679,7 @@ func _clinched_parried_state():
 	
 	velocity = Vector3.ZERO
 	
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
-	
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
+
 	
 	if (timer_general_states.is_stopped()):
 		animation.stop(true)
@@ -720,7 +690,7 @@ func _clinched_parried_state():
 		timer_general_states.stop()
 		change_state(State.THROWN)
 	
-	if player.grab_punch_damage_condition == true && already_hit == false:
+	if self == player.enemy_body_ID and player.grab_punch_damage_condition == true && already_hit == false:
 		already_hit = true
 		timer_general_states.stop()
 		change_state(State.CLINCHED_PARRIED_COUNTERED)
@@ -730,15 +700,7 @@ func _clinched_parried_countered():
 	
 	velocity = Vector3.ZERO
 	
-	global_position = Vector3(
-		player.GrabMarker.global_position.x, 
-		0, 
-		player.GrabMarker.global_position.z
-	)
-	
-	var look_target = player.global_position
-	look_target.y = global_position.y
-	look_at(look_target, Vector3.UP)
+
 	
 	if (timer_general_states.is_stopped()):
 		if (TakeDamage() == 1):
@@ -752,7 +714,7 @@ func _clinched_parried_countered():
 		timer_general_states.stop()
 		change_state(State.THROWN_STUNNED)
 	
-	if (player.grab_punch_damage_condition == true) && (already_hit == false):
+	if self == player.enemy_body_ID and (player.grab_punch_damage_condition == true) && (already_hit == false):
 		already_hit = true
 		timer_general_states.stop()
 		change_state(State.CLINCHED_STUNNED_HIT)

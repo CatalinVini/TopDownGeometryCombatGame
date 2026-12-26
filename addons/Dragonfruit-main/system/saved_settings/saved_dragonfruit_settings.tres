@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="DragonfruitSettings" format=3 uid="uid://drwe3k4rxajmr"]
+
+[ext_resource type="Script" path="res://addons/Dragonfruit/system/scripts/dragonfruit_saved_settings.gd" id="1_isgdq"]
+
+[resource]
+script = ExtResource("1_isgdq")

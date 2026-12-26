@@ -14,7 +14,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 [application]
 
-config/name="TopDownGame (4.4)"
+config/name="RemedyForViolence"
 run/main_scene="uid://dpnsba3gii5t4"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
@@ -26,7 +26,7 @@ Enemy_Behavior="*uid://r3ieam4oj37t"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/fuku/plugin.cfg")
+enabled=PackedStringArray("res://addons/fuku/plugin.cfg", "res://addons/nerdfonts/plugin.cfg")
 
 [global_group]
 

@@ -74,6 +74,7 @@ enum State {
 
 var current_state: State = State.MOVE
 var attack_damage_condition = false
+const GRAB_PUNCH_IMPACT_TIME := 0.225
 var grab_punch_damage_condition = false
 var attack_connection = false
 var attack_one_hit = false
@@ -92,6 +93,7 @@ var event: InputEvent
 
 func _ready():
 	
+	y_rotation = rotation.y
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	ray_cast_attack.add_exception($".")
 	action_array.resize(5)
@@ -113,9 +115,9 @@ func _physics_process(delta: float) -> void:
 
 func function_call_NEW_way(delta):
 	
+	aim(delta)
 	move_seq()
 	move_and_slide()
-	aim(delta)
 	handle_state(delta)
 	get_hurt()
 	buffer_states()
@@ -246,6 +248,7 @@ func exit_state(state):
 			print("PLAYER: Exit Grab_Throw")
 		State.GRAB_PUNCH:
 			print("PLAYER: Exit Grab_Punch")
+			grab_punch_damage_condition = false
 			for enemy in Enemy_Behavior.enemy_array:
 				enemy.already_hit = false
 
@@ -262,9 +265,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		x_rotation -= event.relative.y * mouse_sensitivity
 		x_rotation = clamp(x_rotation, deg_to_rad(-80), deg_to_rad(80))
 		
-		rotation.y = y_rotation
 		CameraFPS.rotation.x = x_rotation
-		self.rotation.y = y_rotation
 		
 		if (current_state != State.GRAB_CLINCH) && (current_state != State.GRAB_PUNCH):
 			Armature.rotation.x = -x_rotation
@@ -284,7 +285,7 @@ func aim(delta):
 		
 		var look_input = Vector2(x, y)
 
-		rotate_y(-look_input.x * sensitivity * delta)
+		y_rotation -= look_input.x * sensitivity * delta
 
 		vertical_look -= look_input.y * sensitivity * delta
 		vertical_look = clamp(vertical_look, deg_to_rad(-80), deg_to_rad(80))
@@ -294,6 +295,9 @@ func aim(delta):
 			Armature.rotation.x = -vertical_look
 		else:
 			Armature.rotation.x = 0
+
+	# Apply yaw once per physics tick so the clinched enemy sees the same rotation.
+	rotation.y = y_rotation
 
 
 func move_seq():
@@ -892,12 +896,18 @@ func _grab_throw_state():
 
 
 func _grab_punch_state():
+	if not is_instance_valid(enemy_body_ID) or enemy_body_ID.current_state == enemy_body_ID.State.DEATH:
+		timer_general_states.stop()
+		ray_cast_attack.enabled = true
+		change_state(State.IDLE)
+		return
 	
 	Armature.rotation.x = 0
 	
 	if (timer_general_states.is_stopped()):
 		
 		enemy_body_ID.already_hit = false
+		grab_punch_damage_condition = false
 		animation.stop(true)
 		animation.play("Grab_punch")
 		timer_general_states.start(animation.current_animation_length)
@@ -915,13 +925,12 @@ func _grab_punch_state():
 
 
 func grab_punch_impact():
-	
-	if timer_general_states.time_left < 0.4 && timer_general_states.time_left > 0.39 && grab_punch_damage_condition == false && enemy_body_ID.already_hit == false:
+	# Keep the hit active until this punch ends so the enemy can consume it.
+	if not is_instance_valid(enemy_body_ID):
+		return
+	if not grab_punch_damage_condition and animation.current_animation == "Grab_punch" and animation.current_animation_position >= GRAB_PUNCH_IMPACT_TIME:
 		grab_punch_damage_condition = true
 		comboVariety("Grab_punch")
-	else:
-		grab_punch_damage_condition = false
-
 
 ###################################
 
