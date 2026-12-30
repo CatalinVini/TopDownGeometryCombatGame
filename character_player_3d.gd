@@ -87,6 +87,7 @@ var B_timed_parry = false
 var B_timed_parry_grab = false
 var dash_nr = 1
 var comboV_ok = false
+var attack_pressed_during_release := false
 var rotation_speed_y
 var event: InputEvent
 
@@ -170,6 +171,9 @@ func change_state(new_state: State):
 		return
 	
 	exit_state(current_state)
+	if new_state == State.ATTACK_RELEASE:
+		last_action = "new"
+		attack_pressed_during_release = false
 	current_state = new_state
 	enter_state(new_state)
 
@@ -426,6 +430,8 @@ func comboVariety(action_name):
 
 
 func buffer_states():
+	if current_state == State.ATTACK_RELEASE and Input.is_action_just_pressed("attack"):
+		attack_pressed_during_release = true
 
 	if (timer_general_states.is_stopped() == false) && (timer_general_states.time_left < timer_general_states.wait_time/1.5):
 		
@@ -955,16 +961,15 @@ func _on_timer_general_states_timeout() -> void:
 		return
 	
 	if (current_state == State.ATTACK_RELEASE):
-		
-		if (!(Input.is_action_pressed("attack"))) && (last_action == "new"):
-			change_state(State.IDLE)
-			return
-		elif (Input.is_action_pressed("attack")):
+		# A fresh press held through the release starts the next charge.
+		if attack_pressed_during_release and Input.is_action_pressed("attack"):
+			last_action = "new"
 			change_state(State.ATTACK_CHARGE)
-			return
+		elif last_action == "new":
+			change_state(State.IDLE)
 		else:
 			choose_action_buffer_states()
-			return 
+		return
 			
 	if (current_state == State.BLOCK):
 		
